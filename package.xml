@@ -1,7 +1,7 @@
 <?xml version="1.0"?>
 <package format="3">
   <name>gps_umd</name>
-  <version>3.1.1</version>
+  <version>4.0.0</version>
   <description>gps_umd metapackage</description>
 
   <author>P. J. Reed</author>
@@ -9,13 +9,17 @@
 
   <license>BSD</license>
 
-  <url type="website">http://ros.org/wiki/gps_umd</url>
+  <url type="website">https://github.com/swri-robotics/gps_umd/blob/ros2-devel/gps_umd/README.md</url>
+  <url type="repository">https://github.com/swri-robotics/gps_umd</url>
 
   <buildtool_depend>ament_cmake</buildtool_depend>
 
   <exec_depend>gpsd_client</exec_depend>
   <exec_depend>gps_msgs</exec_depend>
   <exec_depend>gps_tools</exec_depend>
+
+  <test_depend>ament_lint_auto</test_depend>
+  <test_depend>ament_lint_common</test_depend>
 
   <export>
     <build_type>ament_cmake</build_type>
