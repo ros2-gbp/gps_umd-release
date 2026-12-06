@@ -1,0 +1,12 @@
+Source: ros-lyrical-gpsd-client
+Section: misc
+Priority: optional
+Maintainer: "Southwest Research Institute" <swri-robotics@swri.org>
+Build-Depends: debhelper (>= 9.0.0), libgps-dev, pkg-config, ros-lyrical-ament-cmake, ros-lyrical-ament-cmake-gtest <!nocheck>, ros-lyrical-ament-cmake-pytest <!nocheck>, ros-lyrical-ament-lint-auto <!nocheck>, ros-lyrical-ament-lint-common <!nocheck>, ros-lyrical-builtin-interfaces <!nocheck>, ros-lyrical-composition-interfaces <!nocheck>, ros-lyrical-gps-msgs, ros-lyrical-launch-testing <!nocheck>, ros-lyrical-launch-testing-ament-cmake <!nocheck>, ros-lyrical-lifecycle-msgs <!nocheck>, ros-lyrical-rclcpp, ros-lyrical-rclcpp-components, ros-lyrical-rclcpp-lifecycle, ros-lyrical-rclpy <!nocheck>, ros-lyrical-ros-environment, ros-lyrical-ros2component <!nocheck>, ros-lyrical-sensor-msgs, ros-lyrical-ros-workspace
+Homepage: https://github.com/swri-robotics/gps_umd/blob/ros2-devel/gpsd_client/README.md
+Standards-Version: 3.9.2
+
+Package: ros-lyrical-gpsd-client
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}, libgps-dev, python3-yaml, ros-lyrical-ament-index-python, ros-lyrical-gps-msgs, ros-lyrical-gps-tools, ros-lyrical-launch, ros-lyrical-launch-ros, ros-lyrical-rclcpp, ros-lyrical-rclcpp-components, ros-lyrical-rclcpp-lifecycle, ros-lyrical-sensor-msgs, ros-lyrical-ros-workspace
+Description: Connects to a GPSd server and broadcasts GPS fixes using the NavSatFix or GPSFix messages
