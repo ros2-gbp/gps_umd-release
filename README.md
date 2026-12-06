@@ -1,106 +1,105 @@
-gps_umd
-=======
+gpsd_client
+===========
 
-This package contains messages for representing data from GPS devices and algorithms for manipulating it. It uses GPSd as the underlying method of reading data from GPS receivers.
+`gpsd_client` connects to a [GPSd](https://gpsd.io/) server and publishes the fixes it reports as `sensor_msgs/NavSatFix` and [`gps_msgs/GPSFix`](https://github.com/swri-robotics/gps_umd/blob/ros2-devel/gps_msgs/msg/GPSFix.msg) messages. It can also publish everything GPSd reports, decoded into a `gps_msgs/GPSDRaw<MAJOR>v<MINOR>` message or as GPSd's raw JSON.
 
-GPSd Integration and Usage
---------------------------
-
-By default, this package is built against the version of GPSd shipped with the Linux distribution the underlying ROS 2 software is built against. However, the `gps_umd` package supports building against arbitrary versions of GPSd and matching its behavior to the GPSd API version supplied by the library.
-
-Depending on the GPS receiver, GPSd is capable of providing a great deal of information. By default, the package publishes a condensed version of this data as a `gps_msgs/GPSFix` message. Alternatively, the information may be published as a standard ROS 2 `sensor_msgs/NavSatFix` message. These messages provide the localization and error estimates that most robots need to operate in most conditions.
-
-`gps_umd` can also publish the entire set of information provided by GPSd. These messages are in the `gps_msgs` package and published as `GPSDRaw<MAJOR>v<MINOR>` types, where `<MAJOR>` and `<MINOR>` correspond to the GPSd API version that provides the information. The [GPSd Parsers](#gpsd-parsers) table under Build Status lists the currently supported set of GPSd and API versions the system is built and tested against.
-
-Three GPSd API versions are not matched to a GPSd version. These GPSd versions are given as their commit hash instead. To add more versions of the GPSd API, see: [docs/adding-a-gpsd-api-version.md](docs/adding-a-gpsd-api-version.md).
-
-Packages
---------
-
-Each package's README covers its nodes, topics and parameters.
-
-Package | Description
-:------ | :----------
-[`gpsd_client`](gpsd_client/README.md) | Connects to a GPSd server and publishes its fixes as `sensor_msgs/NavSatFix` and `gps_msgs/GNSSFix` or `gps_msgs/GPSFix`, and optionally everything else GPSd reports. Runs as a plain or a managed (lifecycle) node.
-[`gps_msgs`](gps_msgs/README.md) | `GNSSFix`, `GNSSStatus` and `GNSSSignal`, the older `GPSFix` and `GPSStatus` they supersede, and the `GPSDRaw<MAJOR>v<MINOR>` and `GPSDJson` messages mirroring GPSd's data.
-[`gps_tools`](gps_tools/README.md) | Translates between `NavSatFix` and `GPSFix`, live or in recorded bags, and converts fixes to and from UTM odometry.
-[`gps_umd`](gps_umd/README.md) | Metapackage that installs the non-GUI packages (`gpsd_client`, `gps_msgs`, `gps_tools`).
-[`rqt_gnss_skyview`](rqt_gnss_skyview/README.md) | Optional `rqt` GUI plugin that visualizes satellites from `GNSSFix` and `GPSFix` messages in a polar skyplot, SNR chart, and status table.
-
-To get started:
+By default it is built against the libgps shipped with the Linux distribution, but it can be built against other GPSd releases as well. The [gps_umd README](https://github.com/swri-robotics/gps_umd/blob/ros2-devel/README.md#gpsd-parsers) lists the GPSd versions it is built and tested against.
 
 ```bash
 ros2 launch gpsd_client gpsd_client-launch.py
 ```
 
-Further Documentation
----------------------
+The launch file loads the parameters in `config/gpsd_client.yaml`. It runs the client in a component container alongside `gps_tools::UtmOdometryComponent`, which converts `fix` into UTM odometry on `odom`.
 
-* [docs/gpsd-raw-message-structure.md](docs/gpsd-raw-message-structure.md): message layout and what changes between API versions
-* [docs/gpsd-quirks.md](docs/gpsd-quirks.md): GPSd behaviours worth knowing before subscribing
-* [docs/adding-a-gpsd-api-version.md](docs/adding-a-gpsd-api-version.md): adding support for a new GPSd API version
+Components
+----------
+
+`gpsd_client` ships two components. They are the same client, take the same parameters and publish the same topics. The only difference is when the node connects to GPSd and starts publishing.
+
+Component | Node type | Behavior
+:-------- | :-------- | :----------
+`gpsd_client::GPSDClientComponent` | `rclcpp::Node` | Connects and publishes as soon as it is constructed, until it is destroyed. This is the default behavior.
+`gpsd_client::GPSDClientLifecycleComponent` | `rclcpp_lifecycle::LifecycleNode` | Starts unconfigured and does nothing until something drives it through the [managed node](https://design.ros2.org/articles/node_lifecycle.html) transitions.
+
+The launch file picks one:
+
+```bash
+ros2 launch gpsd_client gpsd_client-launch.py                      # unmanaged
+ros2 launch gpsd_client gpsd_client-launch.py use_lifecycle:=true  # managed lifecycle
+```
+
+### Managed (lifecycle) node
+
+A managed node publishes nothing until it is told to. Nothing transitions it on its own, so either a lifecycle manager or a person has to:
+
+```bash
+ros2 lifecycle set /gpsd_client configure
+ros2 lifecycle set /gpsd_client activate
+```
+
+The transitions follow the two phases libgps already has -- one call to connect, another to start the flow of reports.
+
+Transition | What it does
+:--------- | :-----------
+`configure` | Reads the parameters, creates the parsers and publishers, and connects to GPSd (`gps_open`). An unreachable daemon fails this transition and leaves the node unconfigured, rather than leaving a node that exists but never publishes.
+`activate` | Asks GPSd to stream (`gps_stream(WATCH_ENABLE)`) and starts polling it. The publishers, which drop messages while inactive, begin publishing. While active, a lost connection is retried every `reconnect_interval` rather than failing the node. If the connection was lost while inactive, activating reconnects.
+`deactivate` | Stops polling and stops the stream, but holds the connection open so reactivating it does not force a reconnect.
+`cleanup` | Destroys the publishers and parsers and closes the connection (`gps_close`), returning the node to unconfigured.
+`shutdown` | Deactivates and cleans up, from whatever state the node is in.
+
+Parameters are declared when the node is constructed but read during `configure`, so a parameter changed on a running node takes effect on the next `cleanup` / `configure` cycle.
+
+Published Topics
+----------------
+
+Topic | Type | Description
+:---- | :--- | :----------
+`fix` | `sensor_msgs/NavSatFix` | The current fix, with its position covariance.
+`gnss_fix` | `gps_msgs/GNSSFix` | With `publish_gnss`, the default on ROS 2 Rolling. The current fix, with what `NavSatFix` cannot carry: course and speed over ground, vertical speed, the dilutions of precision, GPSd's uncertainty estimates, the receiver's time, and the fix's `GNSSStatus`. In REP 103 units: radians for angles, except latitude and longitude in degrees, as in `NavSatFix`. Unknown values are `NaN`.
+`gnss_status` | `gps_msgs/GNSSStatus` | With `publish_gnss`. The status in `gnss_fix`, on its own: the kind of fix, its sources, the satellites used and visible, and every signal GPSd reports, one entry each, saying which constellation and signal it is, so a multi-band receiver's L1 and L2 (say) are told apart.
+`extended_fix` | `gps_msgs/GPSFix` | With `publish_extended_fix`, the default on every distro but Rolling. Will be deprecated in a future release in favor of `gnss_fix` and `gnss_status`, and warns when published. The current fix, with what `NavSatFix` cannot carry: track, speed and climb, the dilutions of precision, GPSd's uncertainty estimates, the receiver's time, and the satellites used and visible. A multi-band receiver's signals are merged into one entry per satellite, with the strongest signal's SNR.
+`gpsd_raw` | `gps_msgs/GPSDRaw<MAJOR>v<MINOR>` | Only with `publish_gpsd_raw`. A near-verbatim mirror of GPSd's `gps_data_t`, in the message for the libgps API the package was built against.
+`gpsd_json` | `gps_msgs/GPSDJson` | Only with `publish_gpsd_json`. Every report GPSd sends, as the raw JSON line.
+
+Parameters
+----------
+
+Both components accept the following parameters. Some are used to configure GPSd, and others are used to work around quirks of GPSd with certain hardware. In general, `gpsd_client` attempts to retain the behavior of GPSd as much as possible, and deviate only to match ROS 2 conventions and robot needs.
+
+Parameter | Type | Default | Description
+:-------- | :--- | :------ | :----------
+`host` | string | `localhost` | Hostname or address of the GPSd server to connect to.
+`port` | int | `2947` | TCP port of the GPSd server.
+`reconnect_interval` | double | `1.0` | Seconds between attempts to reconnect when GPSd is unreachable or goes away, as when it restarts. The node keeps retrying at this interval and resumes publishing once GPSd is back. A managed node retries only while active. `0` or less disables reconnecting, as in earlier releases.
+`frame_id` | string | `gps` | `frame_id` set on the header of published `GPSFix` and `NavSatFix` messages.
+`publish_rate` | int | `10` | How often, in Hz, to poll GPSd and publish. Values `<= 0` fall back to 1 Hz, and values above `1000` to 1000 Hz, with a warning.
+`use_gps_time` | bool | `true` | Stamp `NavSatFix` messages (`fix`) with the time reported by the GPS receiver instead of the current ROS time. Only `fix` is affected: `extended_fix` and `gpsd_raw` headers are always stamped with the ROS time the report was read, and `GPSFix.time` carries the receiver's time.
+`check_fix_by_variance` | bool | `false` | Discard fixes whose reported uncertainties are not finite: `epx` and `epy` for a 2D fix, and `epv` as well for a 3D one. GPSd reports a status of OK even when there is no current fix, as long as there was one previously, and this rejects those stale results. Whether or not this is set, a fix whose covariance is published as known carries every uncertainty it needs. The one exception is a 2D fix's vertical variance, which is `NaN`, like its altitude.
+`override_augmentation_source` | bool | `false` | When GPSd reports a DGPS fix, always report it as an SBAS fix, whether or not a satellite with an SBAS ID was used in the solution. Useful for receivers that apply SBAS corrections without listing the SBAS satellite in their skyview. Affects both `NavSatFix` and `GPSFix` status.
+`uncertainty_to_sigma` | double | `1.96` | What GPSd's position uncertainties (`epx`/`epy`/`epv`, in meters) are divided by to give a standard deviation, which is squared into the variance published in the position covariance of `fix` and `extended_fix`. GPSd doesn't say how confident its uncertainties are: its own estimates are meant as 95% figures, which the default of 1.96 follows, but some drivers pass through the receiver's own figure unscaled. Use `1.0` for a receiver that reports standard deviations, or for a conservative covariance. Values that are not finite and positive fall back to `1.96` with a warning.
+`legacy_fix_semantics` | bool | `false` | Publish as releases before `v4.0.0` did: `fix`'s position covariance holds GPSd's uncertainties in meters, not variances, and `extended_fix` reports GPSd's dead-reckoned, simulated and time-only fixes as `STATUS_FIX` with a GPS source, rather than as `STATUS_DR_FIX`, `STATUS_SIM_FIX` and `STATUS_TIME_FIX`. `extended_fix`'s covariance is unaffected. Logs a warning, and will be removed in a future release.
+`publish_gnss` | bool | `true` on Rolling, else `false` | Publish `gps_msgs/GNSSFix` on `gnss_fix` and `gps_msgs/GNSSStatus` on `gnss_status`. They replace `extended_fix`: multi-band receivers, such as the u-blox F9P, report each signal they track separately, and `GPSStatus` can't say which signal an entry is, so `extended_fix` merges them, while `gnss_status` keeps them. The default is set when the package is built, from `ROS_DISTRO`, so a released distro never changes what it publishes.
+`publish_extended_fix` | bool | `false` on Rolling, else `true` | Publish `gps_msgs/GPSFix` on `extended_fix`, which will be deprecated in a future release in favor of `gnss_fix` and `gnss_status`. Logs a warning saying so when set. Both this and `publish_gnss` can be set at once, to move subscribers over one at a time.
+`publish_gpsd_raw` | bool | `false` | Also publish a near-verbatim mirror of GPSd's `gps_data_t` on `gpsd_raw`, in a message named after the libgps API this package was built against. Off by default: the message is much larger than `GPSFix`, and neither the publisher nor its parser is created unless this is set.
+`publish_gpsd_json` | bool | `false` | Publish every report GPSd sends on `gpsd_json`, as the raw JSON line. This contains much more than the information published on `gpsd_raw`, such as RTCM and SUBFRAME data. Only AIS information from GPSd is intentionally omitted.
+
+These node defaults can be overridden by setting a parameter. The file `config/gpsd_client.yaml` contains these parameters as well, with the defaults for the distro the package was built for, and the launch file `gpsd_client-launch.py` loads it. The launch file also takes `publish_gnss` and `publish_extended_fix` as arguments:
+
+```bash
+ros2 launch gpsd_client gpsd_client-launch.py publish_gnss:=true
+```
+
+Raw GPSd Details
+----------------
+
+With `publish_gpsd_raw` set, `gpsd_client` publishes everything GPSd reports on `gpsd_raw`, as close to verbatim as a ROS message allows. The type is named after the GPSd C API the package compiled against, `gps_msgs/GPSDRaw<MAJOR>v<MINOR>`. `publish_gpsd_json` adds `gpsd_json`, carrying every report as the raw JSON line generated by GPSd, including the RTCM and SUBFRAME information.
+
+These messages are complex due to the volume of information contained within them and how C structs and unions are mapped to ROS 2 message datatypes. There are also bugs and quirks in different GPSd versions that further complicate this translation. For more information, see:
+
+* [docs/gpsd-raw-message-structure.md](https://github.com/swri-robotics/gps_umd/blob/ros2-devel/docs/gpsd-raw-message-structure.md): message layout and what changes between API versions
+* [docs/gpsd-quirks.md](https://github.com/swri-robotics/gps_umd/blob/ros2-devel/docs/gpsd-quirks.md): GPSd behaviours worth knowing before subscribing
 
 Disclaimer
-------------
-This project is not affiliated with the GPSd project. `gps_umd` utilizes the GPSd library as an interface to GPS receivers but is not a part of the GPSd project itself.
+----------
 
-Build Status
-------------
-
-### GPSd Parsers
-
-[![GPSd generator](https://github.com/swri-robotics/gps_umd/actions/workflows/gpsd_generator.yml/badge.svg?branch=ros2-devel)](https://github.com/swri-robotics/gps_umd/actions/workflows/gpsd_generator.yml)
-
-| API | GPSd revision | Message | Status |
-|---|---|---|---|
-| **9.0** | `3.20` | `GPSDRaw9v0` | [![GPSd API 9.0](https://github.com/swri-robotics/gps_umd/actions/workflows/gpsd_api_9v0.yml/badge.svg?branch=ros2-devel)](https://github.com/swri-robotics/gps_umd/actions/workflows/gpsd_api_9v0.yml) |
-| **9.1** | `e5279ef52` *(unreleased)* | `GPSDRaw9v1` | [![GPSd API 9.1](https://github.com/swri-robotics/gps_umd/actions/workflows/gpsd_api_9v1.yml/badge.svg?branch=ros2-devel)](https://github.com/swri-robotics/gps_umd/actions/workflows/gpsd_api_9v1.yml) |
-| **10.0** | `3.21` | `GPSDRaw10v0` | [![GPSd API 10.0](https://github.com/swri-robotics/gps_umd/actions/workflows/gpsd_api_10v0.yml/badge.svg?branch=ros2-devel)](https://github.com/swri-robotics/gps_umd/actions/workflows/gpsd_api_10v0.yml) |
-| **10.1** | `42f816d59` *(unreleased)* | `GPSDRaw10v1` | [![GPSd API 10.1](https://github.com/swri-robotics/gps_umd/actions/workflows/gpsd_api_10v1.yml/badge.svg?branch=ros2-devel)](https://github.com/swri-robotics/gps_umd/actions/workflows/gpsd_api_10v1.yml) |
-| **11.0** | `3.22` | `GPSDRaw11v0` | [![GPSd API 11.0](https://github.com/swri-robotics/gps_umd/actions/workflows/gpsd_api_11v0.yml/badge.svg?branch=ros2-devel)](https://github.com/swri-robotics/gps_umd/actions/workflows/gpsd_api_11v0.yml) |
-| **12.0** | `3.23.1` | `GPSDRaw12v0` | [![GPSd API 12.0](https://github.com/swri-robotics/gps_umd/actions/workflows/gpsd_api_12v0.yml/badge.svg?branch=ros2-devel)](https://github.com/swri-robotics/gps_umd/actions/workflows/gpsd_api_12v0.yml) |
-| **13.0** | `264e808c6` *(unreleased)* | `GPSDRaw13v0` | [![GPSd API 13.0](https://github.com/swri-robotics/gps_umd/actions/workflows/gpsd_api_13v0.yml/badge.svg?branch=ros2-devel)](https://github.com/swri-robotics/gps_umd/actions/workflows/gpsd_api_13v0.yml) |
-| **14.0** | `3.26.1` | `GPSDRaw14v0` | [![GPSd API 14.0](https://github.com/swri-robotics/gps_umd/actions/workflows/gpsd_api_14v0.yml/badge.svg?branch=ros2-devel)](https://github.com/swri-robotics/gps_umd/actions/workflows/gpsd_api_14v0.yml) |
-| **16.0** | `3.27.3` | `GPSDRaw16v0` | [![GPSd API 16.0](https://github.com/swri-robotics/gps_umd/actions/workflows/gpsd_api_16v0.yml/badge.svg?branch=ros2-devel)](https://github.com/swri-robotics/gps_umd/actions/workflows/gpsd_api_16v0.yml) |
-| **16.1** | `3.27.5` | `GPSDRaw16v1` | [![GPSd API 16.1](https://github.com/swri-robotics/gps_umd/actions/workflows/gpsd_api_16v1.yml/badge.svg?branch=ros2-devel)](https://github.com/swri-robotics/gps_umd/actions/workflows/gpsd_api_16v1.yml) |
-| **17.0** | `3.28` | `GPSDRaw17v0` | [![GPSd API 17.0](https://github.com/swri-robotics/gps_umd/actions/workflows/gpsd_api_17v0.yml/badge.svg?branch=ros2-devel)](https://github.com/swri-robotics/gps_umd/actions/workflows/gpsd_api_17v0.yml) |
-
-### Branches
-
-&nbsp; | **Humble** | **Jazzy** | **Lyrical** | **Rolling**
-:--- | :---: | :---: | :---: | :---:
-Branch | [`humble`](https://github.com/swri-robotics/gps_umd/tree/ros2-devel) | [`jazzy`](https://github.com/swri-robotics/gps_umd/tree/ros2-devel) | [`lyrical`](https://github.com/swri-robotics/gps_umd/tree/ros2-devel) | [`rolling`](https://github.com/swri-robotics/gps_umd/tree/ros2-devel)
-
-### Released Versions
-
-&nbsp; | **Humble** | **Jazzy** | **Lyrical** | **Rolling**
-:--- | :---: | :---: | :---: | :---:
-Version | [![ROS2 Humble](https://img.shields.io/ros/v/humble/gps_umd.svg?style=flat-square)](https://index.ros.org/r/gps_umd/#humble) | [![ROS2 Jazzy](https://img.shields.io/ros/v/jazzy/gps_umd.svg?style=flat-square)](https://index.ros.org/r/gps_umd/#jazzy) | [![ROS2 Lyrical](https://img.shields.io/ros/v/lyrical/gps_umd.svg?style=flat-square)](https://index.ros.org/r/gps_umd/#lyrical) | [![ROS2 Rolling](https://img.shields.io/ros/v/rolling/gps_umd.svg?style=flat-square)](https://index.ros.org/r/gps_umd/#rolling)
-
-### CI
-
-&nbsp; | **Humble** | **Jazzy** | **Lyrical** | **Rolling**
-:--- | :---: | :---: | :---: | :---:
-GitHub Actions | [![CI](https://github.com/swri-robotics/gps_umd/actions/workflows/humble.yml/badge.svg?branch=ros2-devel)](https://github.com/swri-robotics/gps_umd/blob/ros2-devel/.github/workflows/humble.yml) | [![CI](https://github.com/swri-robotics/gps_umd/actions/workflows/jazzy.yml/badge.svg?branch=ros2-devel)](https://github.com/swri-robotics/gps_umd/blob/ros2-devel/.github/workflows/jazzy.yml) | [![CI](https://github.com/swri-robotics/gps_umd/actions/workflows/lyrical.yml/badge.svg?branch=ros2-devel)](https://github.com/swri-robotics/gps_umd/blob/ros2-devel/.github/workflows/lyrical.yml) | [![CI](https://github.com/swri-robotics/gps_umd/actions/workflows/rolling.yml/badge.svg?branch=ros2-devel)](https://github.com/swri-robotics/gps_umd/blob/ros2-devel/.github/workflows/rolling.yml)
-
-### amd64 dev
-
-&nbsp; | **Humble** | **Jazzy** | **Lyrical** | **Rolling**
-:--- | :---: | :---: | :---: | :---:
-[`gps_umd`](https://github.com/swri-robotics/gps_umd) | [![dev](https://build.ros2.org/buildStatus/icon?job=Hdev__gps_umd__ubuntu_jammy_amd64)](https://build.ros2.org/job/Hdev__gps_umd__ubuntu_jammy_amd64/) | [![dev](https://build.ros2.org/buildStatus/icon?job=Jdev__gps_umd__ubuntu_noble_amd64)](https://build.ros2.org/job/Jdev__gps_umd__ubuntu_noble_amd64/) | [![dev](https://build.ros2.org/buildStatus/icon?job=Ldev__gps_umd__ubuntu_resolute_amd64)](https://build.ros2.org/job/Ldev__gps_umd__ubuntu_resolute_amd64/) | [![dev](https://build.ros2.org/buildStatus/icon?job=Rdev__gps_umd__ubuntu_resolute_amd64)](https://build.ros2.org/job/Rdev__gps_umd__ubuntu_resolute_amd64/)
-
-### amd64 bin
-
-Package | **Humble** | **Jazzy** | **Lyrical** | **Rolling**
-:--- | :---: | :---: | :---: | :---:
-[`gps_msgs`](https://index.ros.org/p/gps_msgs/) | [![bin](https://build.ros2.org/buildStatus/icon?job=Hbin_uJ64__gps_msgs__ubuntu_jammy_amd64__binary)](https://build.ros2.org/job/Hbin_uJ64__gps_msgs__ubuntu_jammy_amd64__binary/) | [![bin](https://build.ros2.org/buildStatus/icon?job=Jbin_uN64__gps_msgs__ubuntu_noble_amd64__binary)](https://build.ros2.org/job/Jbin_uN64__gps_msgs__ubuntu_noble_amd64__binary/) | [![bin](https://build.ros2.org/buildStatus/icon?job=Lbin_uR64__gps_msgs__ubuntu_resolute_amd64__binary)](https://build.ros2.org/job/Lbin_uR64__gps_msgs__ubuntu_resolute_amd64__binary/) | [![bin](https://build.ros2.org/buildStatus/icon?job=Rbin_uR64__gps_msgs__ubuntu_resolute_amd64__binary)](https://build.ros2.org/job/Rbin_uR64__gps_msgs__ubuntu_resolute_amd64__binary/)
-[`gps_tools`](https://index.ros.org/p/gps_tools/) | [![bin](https://build.ros2.org/buildStatus/icon?job=Hbin_uJ64__gps_tools__ubuntu_jammy_amd64__binary)](https://build.ros2.org/job/Hbin_uJ64__gps_tools__ubuntu_jammy_amd64__binary/) | [![bin](https://build.ros2.org/buildStatus/icon?job=Jbin_uN64__gps_tools__ubuntu_noble_amd64__binary)](https://build.ros2.org/job/Jbin_uN64__gps_tools__ubuntu_noble_amd64__binary/) | [![bin](https://build.ros2.org/buildStatus/icon?job=Lbin_uR64__gps_tools__ubuntu_resolute_amd64__binary)](https://build.ros2.org/job/Lbin_uR64__gps_tools__ubuntu_resolute_amd64__binary/) | [![bin](https://build.ros2.org/buildStatus/icon?job=Rbin_uR64__gps_tools__ubuntu_resolute_amd64__binary)](https://build.ros2.org/job/Rbin_uR64__gps_tools__ubuntu_resolute_amd64__binary/)
-[`gpsd_client`](https://index.ros.org/p/gpsd_client/) | [![bin](https://build.ros2.org/buildStatus/icon?job=Hbin_uJ64__gpsd_client__ubuntu_jammy_amd64__binary)](https://build.ros2.org/job/Hbin_uJ64__gpsd_client__ubuntu_jammy_amd64__binary/) | [![bin](https://build.ros2.org/buildStatus/icon?job=Jbin_uN64__gpsd_client__ubuntu_noble_amd64__binary)](https://build.ros2.org/job/Jbin_uN64__gpsd_client__ubuntu_noble_amd64__binary/) | [![bin](https://build.ros2.org/buildStatus/icon?job=Lbin_uR64__gpsd_client__ubuntu_resolute_amd64__binary)](https://build.ros2.org/job/Lbin_uR64__gpsd_client__ubuntu_resolute_amd64__binary/) | [![bin](https://build.ros2.org/buildStatus/icon?job=Rbin_uR64__gpsd_client__ubuntu_resolute_amd64__binary)](https://build.ros2.org/job/Rbin_uR64__gpsd_client__ubuntu_resolute_amd64__binary/)
-
-### arm64 bin
-
-Package | **Humble** | **Jazzy** | **Lyrical** | **Rolling**
-:--- | :---: | :---: | :---: | :---:
-[`gps_msgs`](https://index.ros.org/p/gps_msgs/) | [![bin](https://build.ros2.org/buildStatus/icon?job=Hbin_ujv8_uJv8__gps_msgs__ubuntu_jammy_arm64__binary)](https://build.ros2.org/job/Hbin_ujv8_uJv8__gps_msgs__ubuntu_jammy_arm64__binary/) | [![bin](https://build.ros2.org/buildStatus/icon?job=Jbin_unv8_uNv8__gps_msgs__ubuntu_noble_arm64__binary)](https://build.ros2.org/job/Jbin_unv8_uNv8__gps_msgs__ubuntu_noble_arm64__binary/) | [![bin](https://build.ros2.org/buildStatus/icon?job=Lbin_armv8_uRv8__gps_msgs__ubuntu_resolute_arm64__binary)](https://build.ros2.org/job/Lbin_armv8_uRv8__gps_msgs__ubuntu_resolute_arm64__binary/) | [![bin](https://build.ros2.org/buildStatus/icon?job=Rbin_unv8_uRv8__gps_msgs__ubuntu_resolute_arm64__binary)](https://build.ros2.org/job/Rbin_unv8_uRv8__gps_msgs__ubuntu_resolute_arm64__binary/)
-[`gps_tools`](https://index.ros.org/p/gps_tools/) | [![bin](https://build.ros2.org/buildStatus/icon?job=Hbin_ujv8_uJv8__gps_tools__ubuntu_jammy_arm64__binary)](https://build.ros2.org/job/Hbin_ujv8_uJv8__gps_tools__ubuntu_jammy_arm64__binary/) | [![bin](https://build.ros2.org/buildStatus/icon?job=Jbin_unv8_uNv8__gps_tools__ubuntu_noble_arm64__binary)](https://build.ros2.org/job/Jbin_unv8_uNv8__gps_tools__ubuntu_noble_arm64__binary/) | [![bin](https://build.ros2.org/buildStatus/icon?job=Lbin_armv8_uRv8__gps_tools__ubuntu_resolute_arm64__binary)](https://build.ros2.org/job/Lbin_armv8_uRv8__gps_tools__ubuntu_resolute_arm64__binary/) | [![bin](https://build.ros2.org/buildStatus/icon?job=Rbin_unv8_uRv8__gps_tools__ubuntu_resolute_arm64__binary)](https://build.ros2.org/job/Rbin_unv8_uRv8__gps_tools__ubuntu_resolute_arm64__binary/)
-[`gpsd_client`](https://index.ros.org/p/gpsd_client/) | [![bin](https://build.ros2.org/buildStatus/icon?job=Hbin_ujv8_uJv8__gpsd_client__ubuntu_jammy_arm64__binary)](https://build.ros2.org/job/Hbin_ujv8_uJv8__gpsd_client__ubuntu_jammy_arm64__binary/) | [![bin](https://build.ros2.org/buildStatus/icon?job=Jbin_unv8_uNv8__gpsd_client__ubuntu_noble_arm64__binary)](https://build.ros2.org/job/Jbin_unv8_uNv8__gpsd_client__ubuntu_noble_arm64__binary/) | [![bin](https://build.ros2.org/buildStatus/icon?job=Lbin_armv8_uRv8__gpsd_client__ubuntu_resolute_arm64__binary)](https://build.ros2.org/job/Lbin_armv8_uRv8__gpsd_client__ubuntu_resolute_arm64__binary/) | [![bin](https://build.ros2.org/buildStatus/icon?job=Rbin_unv8_uRv8__gpsd_client__ubuntu_resolute_arm64__binary)](https://build.ros2.org/job/Rbin_unv8_uRv8__gpsd_client__ubuntu_resolute_arm64__binary/)
+This project is not affiliated with the GPSd project. `gpsd_client` uses the GPSd library as an interface to GPS receivers but is not a part of the GPSd project itself.
