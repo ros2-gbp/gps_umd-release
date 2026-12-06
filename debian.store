@@ -1,1 +1,1 @@
-{"base": "b88a9453", "parent": "debian/rolling/gpsd_client", "previous": "42863730", "trim": "", "trimbase": ""}
+{"base": "64d99cc0", "parent": "debian/rolling/gpsd_client", "previous": "9ea854aa", "trim": "", "trimbase": ""}
