@@ -217,6 +217,8 @@ class VersionRun:
 
         params = ['-p', 'host:=127.0.0.1', '-p', f'port:={self.port}',
                   '-p', 'publish_gpsd_raw:=true', '-p', 'publish_gpsd_json:=true',
+                  # Off by default on Rolling, where GNSSFix replaces it.
+                  '-p', 'publish_extended_fix:=true',
                   '-p', 'publish_rate:=10', '-p', 'frame_id:=gps',
                   '-p', 'use_gps_time:=false', '-p', 'check_fix_by_variance:=false',
                   '-p', 'override_augmentation_source:=false']
@@ -337,11 +339,17 @@ class VersionRun:
 
         # A receiver sending no satellite lists at all is a receiver problem,
         # not a GPSd or gpsd_client one: stop rather than fail every version.
+        # Unless lines arrived broken: then libgps lost the lists on the way
+        # (GPSd 3.28 can lose every one from a ZED-F9P), so the receiver is fine
+        # and later versions are still worth testing.
         if sky and not full_sky:
-            self.problems.append('receiver sent no satellite lists (every SKY was DOP-only); '
-                                 'check its configuration before testing further')
-            self.unhealthy = True
-            return
+            if not broken:
+                self.problems.append('receiver sent no satellite lists (every SKY was DOP-only); '
+                                     'check its configuration before testing further')
+                self.unhealthy = True
+                return
+            self.problems.append('no SKY report arrived whole with its satellite list; '
+                                 'libgps lost them with the broken lines above')
 
         self.check_positions(tpv)
         self.check_satellites(full_sky)
