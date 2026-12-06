@@ -1,0 +1,12 @@
+Source: ros-humble-gpsd-client
+Section: misc
+Priority: optional
+Maintainer: "Southwest Research Institute" <swri-robotics@swri.org>
+Build-Depends: debhelper (>= 9.0.0), libgps-dev, pkg-config, ros-humble-ament-cmake, ros-humble-ament-cmake-gtest <!nocheck>, ros-humble-ament-cmake-pytest <!nocheck>, ros-humble-ament-lint-auto <!nocheck>, ros-humble-ament-lint-common <!nocheck>, ros-humble-builtin-interfaces <!nocheck>, ros-humble-composition-interfaces <!nocheck>, ros-humble-gps-msgs, ros-humble-launch-testing <!nocheck>, ros-humble-launch-testing-ament-cmake <!nocheck>, ros-humble-lifecycle-msgs <!nocheck>, ros-humble-rclcpp, ros-humble-rclcpp-components, ros-humble-rclcpp-lifecycle, ros-humble-rclpy <!nocheck>, ros-humble-ros-environment, ros-humble-ros2component <!nocheck>, ros-humble-sensor-msgs, ros-humble-ros-workspace
+Homepage: https://github.com/swri-robotics/gps_umd/blob/ros2-devel/gpsd_client/README.md
+Standards-Version: 3.9.2
+
+Package: ros-humble-gpsd-client
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}, libgps-dev, python3-yaml, ros-humble-ament-index-python, ros-humble-gps-msgs, ros-humble-gps-tools, ros-humble-launch, ros-humble-launch-ros, ros-humble-rclcpp, ros-humble-rclcpp-components, ros-humble-rclcpp-lifecycle, ros-humble-sensor-msgs, ros-humble-ros-workspace
+Description: Connects to a GPSd server and broadcasts GPS fixes using the NavSatFix or GPSFix messages
