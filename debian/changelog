@@ -1,0 +1,17 @@
+ros-lyrical-rqt-gnss-skyview (4.1.0-1trixie) trixie; urgency=high
+
+  * Only allow the skyview to subscribe to fix topics, not status, so position is always shown (#233 <https://github.com/swri-robotics/gps_umd/issues/233>)
+  * Support multiband satellite constellations (#232 <https://github.com/swri-robotics/gps_umd/issues/232>)
+  * Contributors: David Anthony
+
+ -- "Southwest Research Institute" <swri-robotics@swri.org>  Sun, 06 Dec 2026 06:00:00 -0000
+
+ros-lyrical-rqt-gnss-skyview (4.0.0-1trixie) trixie; urgency=high
+
+  * Add skyview visualization (#223 <https://github.com/swri-robotics/gps_umd/issues/223>)
+  * Contributors: David Anthony
+  * Initial release of rqt_gps_skyview for visualizing gps_msgs/GPSFix and gps_msgs/GPSStatus satellites
+
+ -- "Southwest Research Institute" <swri-robotics@swri.org>  Sat, 05 Dec 2026 06:00:00 -0000
+
+

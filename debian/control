@@ -1,0 +1,12 @@
+Source: ros-lyrical-rqt-gnss-skyview
+Section: misc
+Priority: optional
+Maintainer: "Southwest Research Institute" <swri-robotics@swri.org>
+Build-Depends: debhelper (>= 9.0.0), qt6-base-dev, ros-lyrical-ament-cmake, ros-lyrical-ament-cmake-gtest <!nocheck>, ros-lyrical-ament-lint-auto <!nocheck>, ros-lyrical-ament-lint-common <!nocheck>, ros-lyrical-class-loader <!nocheck>, ros-lyrical-gps-msgs, ros-lyrical-pluginlib, ros-lyrical-qt-gui-cpp, ros-lyrical-rclcpp, ros-lyrical-rqt-gui, ros-lyrical-rqt-gui-cpp, ros-lyrical-ros-workspace
+Homepage: https://github.com/swri-robotics/gps_umd/blob/ros2-devel/rqt_gnss_skyview/README.md
+Standards-Version: 3.9.2
+
+Package: ros-lyrical-rqt-gnss-skyview
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}, libqt6widgets6, ros-lyrical-gps-msgs, ros-lyrical-launch, ros-lyrical-launch-ros, ros-lyrical-pluginlib, ros-lyrical-qt-gui-cpp, ros-lyrical-rclcpp, ros-lyrical-rqt-gui, ros-lyrical-rqt-gui-cpp, ros-lyrical-ros-workspace
+Description: C++ rqt GUI plugin visualizing GNSS satellite skyview, SNR, and status from gps_msgs/GPSFix and gps_msgs/GPSStatus messages
