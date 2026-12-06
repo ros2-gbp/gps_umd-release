@@ -1,0 +1,12 @@
+Source: ros-humble-rqt-gnss-skyview
+Section: misc
+Priority: optional
+Maintainer: "Southwest Research Institute" <swri-robotics@swri.org>
+Build-Depends: debhelper (>= 9.0.0), qtbase5-dev, ros-humble-ament-cmake, ros-humble-ament-cmake-gtest <!nocheck>, ros-humble-ament-lint-auto <!nocheck>, ros-humble-ament-lint-common <!nocheck>, ros-humble-class-loader <!nocheck>, ros-humble-gps-msgs, ros-humble-pluginlib, ros-humble-qt-gui-cpp, ros-humble-rclcpp, ros-humble-rqt-gui, ros-humble-rqt-gui-cpp, ros-humble-ros-workspace
+Homepage: https://github.com/swri-robotics/gps_umd/blob/ros2-devel/rqt_gnss_skyview/README.md
+Standards-Version: 3.9.2
+
+Package: ros-humble-rqt-gnss-skyview
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}, libqt5widgets5, ros-humble-gps-msgs, ros-humble-launch, ros-humble-launch-ros, ros-humble-pluginlib, ros-humble-qt-gui-cpp, ros-humble-rclcpp, ros-humble-rqt-gui, ros-humble-rqt-gui-cpp, ros-humble-ros-workspace
+Description: C++ rqt GUI plugin visualizing GNSS satellite skyview, SNR, and status from gps_msgs/GPSFix and gps_msgs/GPSStatus messages
